@@ -913,6 +913,12 @@ button.cell:hover{filter:brightness(.94)}
       </div>
       <p class="note" style="margin-top:12px;font-size:12.5px">이 컴퓨터의 이 브라우저에만 저장돼요. 방문 기록이나 사이트 데이터를 지우면 함께 지워지니 가끔 백업해 두세요.</p>
     </section>
+
+    <section class="sec" aria-labelledby="resetTitle">
+      <h2 id="resetTitle">새로 시작하기</h2>
+      <p class="note" style="margin-bottom:10px">한동안 안 써서 숫자가 안 맞을 때 써요. 지출·수입 내역만 모두 지우고, 고정수입·고정지출·저축·카드·예산·위시리스트는 그대로 둬요. 지우기 전에 백업 파일을 자동으로 저장해요.</p>
+      <button class="ghost" id="resetBtn" aria-expanded="false" style="width:100%;color:var(--warn)">내역 모두 지우고 새로 시작</button>
+    </section>
   </div>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -1109,7 +1115,8 @@ function periodNet(key){
 function carryBefore(key){
   const ks=[...bookTx().map(t=>periodOf(t.date)),...activeIncomes(key).map(i=>i.start),...fixedList().map(f=>f.start)].filter(Boolean).sort();
   if(!ks.length)return 0;
-  let s=0,k=ks[0];
+  // 새로 시작한 기간 전은 세지 않음
+  let s=0,k=state.settings.resetFrom&&state.settings.resetFrom>ks[0]?state.settings.resetFrom:ks[0];
   for(let i=0;k<key&&i<600;k=shiftYm(k,1),i++)s+=periodNet(k);
   return s;
 }
@@ -1859,6 +1866,26 @@ $('bookSeg').addEventListener('click',e=>{
 });
 
 /* ---------- 백업 ---------- */
+function downloadBackup(name){
+  const blob=new Blob([JSON.stringify({app:'gagyebu',version:2,savedAt:new Date().toISOString(),...state},null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+// 새로 시작: 내역만 지우고 반복 항목·설정은 남김. 이전 기간의 남은 돈(전월이월)도 이번 기간부터 새로 셈
+$('resetBtn').onclick=()=>{
+  const b=$('resetBtn'),n=state.tx.length;
+  openPop(b,`<p class="popMsg"><b>내역 ${n}건</b>을 모두 지울까요?<br><span style="font-size:13px;color:var(--sub)">고정 항목·저축·카드·예산은 그대로예요. 지우기 전에 백업 파일을 저장해요.</span></p><div class="pkFoot"><button type="button" data-a="cancel">취소</button><button type="button" class="pkDanger" data-a="ok">지우고 새로 시작</button></div>`,el=>{
+    el.addEventListener('click',e=>{const c=e.target.closest('button');if(!c)return;closePicker();
+      if(c.dataset.a!=='ok'){b.focus();return}
+      if(n)downloadBackup(`가계부-백업-새로시작전-${todayStr()}.json`);
+      state.tx=[];state.settings.resetFrom=periodOf(todayStr());
+      if(editingId)endEdit();filterCat=null;rangeStart=null;view=periodOf(todayStr());
+      save();syncDate();render();$('settings').close();
+      toast('새로 시작했어요! 실수였다면 되돌리기(↶)를 눌러요');
+    });
+    el.querySelector('[data-a="cancel"]').focus();
+  });
+};
 $('exportBtn').onclick=()=>{
   state.settings.lastBackup=Date.now();save();
   const blob=new Blob([JSON.stringify({app:'gagyebu',version:2,savedAt:new Date().toISOString(),...state},null,2)],{type:'application/json'});
