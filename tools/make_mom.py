@@ -31,7 +31,8 @@ def rep(old, new, cnt=1):
 # ---------- 저장 위치·이름 ----------
 rep("<title>가계부</title>", "<title>엄마 가계부</title>")
 # 엄마는 밝은 화면이 좋다고 해서 휴대폰이 다크 모드여도 항상 밝게
-rep('<html lang="ko">', '<html lang="ko" data-theme="light">')
+# 엄마는 지금 디자인(유리 느낌) 그대로: 웜 디자인 표시(data-ui="warm")를 뺌
+rep('<html lang="ko" data-ui="warm">', '<html lang="ko" data-theme="light">')
 rep('<meta name="viewport"', '<meta name="color-scheme" content="light">\n<meta name="viewport"')
 rep("const APP={key:'gagyebu-local-v2',books:true,wish:true,split:false,carry:false,donut:false,names:['내 돈','아빠 카드'],full2:false,card:false};",
     "const APP={key:'gagyebu-mom-v1',books:true,wish:false,split:true,carry:true,donut:true,names:['가계부 1','가계부 2'],full2:true,card:true};")
