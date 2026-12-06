@@ -292,6 +292,11 @@ button.cell:hover{filter:brightness(.94)}
 .bookSeg[hidden],.wishPanel[hidden]{display:none}
 /* 동기화 비밀번호: 로그인 칸으로 오해받지 않게 type=text + 글자 가리기 (브라우저 비밀번호 저장 알림 방지) */
 .secret{-webkit-text-security:disc;text-security:disc}
+.balPreview{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:13.5px;line-height:1.55;color:var(--ink)}
+.balPreview:empty{display:none}
+.balPreview b{font-weight:700}
+.balBaseNote{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13.5px;color:var(--sub)}
+.balBaseNote button{border:0;background:transparent;color:var(--sub);text-decoration:underline;font-size:12.5px;padding:0}
 /* 신용카드 */
 .payRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-4px 0 14px}
 .payRow[hidden]{display:none}
@@ -965,6 +970,15 @@ button.cell:hover{filter:brightness(.94)}
       <p class="note" style="margin-top:12px;font-size:12.5px">이 컴퓨터의 이 브라우저에만 저장돼요. 방문 기록이나 사이트 데이터를 지우면 함께 지워지니 가끔 백업해 두세요.</p>
     </section>
 
+    <section class="sec" aria-labelledby="balTitle" id="balSec">
+      <h2 id="balTitle">잔액으로 맞추기</h2>
+      <p class="note" style="margin-bottom:10px">한동안 못 적었을 때 써요. 지금 실제로 가진 돈을 넣으면, 가계부 계산과 차이 나는 만큼을 '잔액 맞추기' 한 줄로 넣어서 맞춰요. <b>생활비 통장 + 현금</b>만 더해 주세요 (적금 통장은 빼고).</p>
+      <div id="balBase"></div>
+      <div class="field" style="margin-top:8px"><label for="balNow">지금 가진 돈</label><input id="balNow" type="text" inputmode="numeric" autocomplete="off" placeholder="예: 523,000"></div>
+      <p class="note balPreview" id="balPreview"></p>
+      <button class="ghost" id="balGo" style="width:100%;margin-top:10px">맞추기</button>
+    </section>
+
     <section class="sec" aria-labelledby="resetTitle">
       <h2 id="resetTitle">새로 시작하기</h2>
       <p class="note" style="margin-bottom:10px">한동안 안 써서 숫자가 안 맞을 때 써요. 지출·수입 내역만 모두 지우고, 고정수입·고정지출·저축·카드·예산·위시리스트는 그대로 둬요. 지우기 전에 백업 파일을 자동으로 저장해요.</p>
@@ -1493,6 +1507,7 @@ function render(){
   if(savings.length){$('svSum').textContent=won(saveAll);$('svShare').textContent=`${savings.length}개`+(allowance?`, 받는 돈의 ${Math.round(saveAll/allowance*100)}%`:'')}
   $('svList').innerHTML=savings.map(f=>{const so=savedSoFar(f);return `<li><span><b>${esc(f.name)}</b><span class="when">매월 ${f.day||1}일 · <button type="button" class="moveBtn" style="margin-left:0" data-svstart="${esc(f.id)}" aria-expanded="false" title="처음 넣은 달 바꾸기">${f.start?`${f.start.slice(0,4)}년 ${Number(f.start.slice(5))}월`:'처음'}부터 ✎</button><button type="button" class="moveBtn" data-tosave="${esc(f.id)}">고정지출로 옮기기</button></span><span class="acc">지금까지 ${so.n}번 · ${won(so.sum)}</span></span><span>${won(f.amount)}</span><button class="del" data-delfx="${esc(f.id)}" aria-label="${esc(f.name)} 저축 그만두기">✕</button></li>`}).join('');
 
+  if(typeof renderBal==='function')renderBal();
   const lb=state.settings.lastBackup,note=$('bkNote');
   // 기기 연동 중이면 클라우드에 자동 저장되니 백업 알림(빨간 점)은 띄우지 않음
   let synced=false;try{synced=!!sync&&syncStatus.state!=='err'}catch(e){}
@@ -1939,6 +1954,65 @@ function downloadBackup(name){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 // 새로 시작: 내역만 지우고 반복 항목·설정은 남김. 이전 기간의 남은 돈(전월이월)도 이번 기간부터 새로 셈
+/* ---------- 잔액으로 맞추기 ----------
+   기준(그때 가진 돈) + 그 뒤 가계부에 적힌 돈의 흐름 = 지금 있어야 할 돈.
+   실제와의 차이를 '잔액 맞추기' 한 줄로 넣고, 오늘을 새 기준으로 잡는다. */
+function anchorOf(){const a=state.settings.balAnchor||{};return a[book]||null}
+function setAnchor(v){state.settings.balAnchor={...(state.settings.balAnchor||{}),[book]:v}}
+// 기준 시점 뒤로 실제 통장에서 들고 난 돈 (카드는 결제일에, 저축은 이체일에 빠짐)
+function flowSince(base,today){
+  const after=(d,at)=>d>base.date||(d===base.date&&(at||0)>(base.at||0));
+  let n=0;
+  bookTx().forEach(t=>{if(after(t.date,t.at)&&t.date<=today&&!cardOf(t))n+=t.type==='in'?t.amount:-t.amount});
+  for(let k=periodOf(base.date),i=0;k<=periodOf(today)&&i<600;k=shiftYm(k,1),i++){
+    activeIncomes(k).forEach(x=>{const d=incomeDate(x,k);if(d>base.date&&d<=today)n+=x.amount});
+    activeAll(k).forEach(f=>{const d=fixedDate(f,k);if(d>base.date&&d<=today&&!skipped(f,k))n-=f.amount});
+    cardBillsIn(k).forEach(b=>{if(b.date>base.date&&b.date<=today)n-=b.amount});
+  }
+  return n;
+}
+function periodStartBase(){const s=fmtDate(new Date(periodRange(periodOf(todayStr())).start.getTime()-864e5));return s}
+function renderBal(){
+  const sec=$('balSec');if(!sec)return;sec.hidden=lite();if(lite())return;
+  const a=anchorOf(),box=$('balBase');
+  if(a){const d=new Date(a.date+'T00:00');
+    box.innerHTML=`<div class="balBaseNote"><span>기준: ${d.getMonth()+1}/${d.getDate()}에 맞춘 ${won(a.amount)}</span><button type="button" id="balReset">기준 다시 잡기</button></div>`}
+  else{const st=periodRange(periodOf(todayStr())).start;
+    if(!box.querySelector('#balStart'))box.innerHTML=`<div class="field"><label for="balStart">이번 기간이 시작할 때(${st.getMonth()+1}/${st.getDate()} 아침) 가진 돈 <span style="font-weight:400">— 모르면 비워 두세요</span></label><input id="balStart" type="text" inputmode="numeric" autocomplete="off" placeholder="토스·은행 앱 거래 내역에서 그날 잔액"></div>`;
+    moneyInput($('balStart'));$('balStart').oninput=balPreview}
+  balPreview();
+}
+function balCalc(){
+  const now=num($('balNow').value);if(!$('balNow').value.trim())return null;
+  const a=anchorOf(),st=$('balStart'),today=todayStr();
+  const base=a?a:(st&&st.value.trim()?{date:periodStartBase(),at:0,amount:num(st.value)}:null);
+  if(!base)return {now,base:null};
+  const expect=base.amount+flowSince(base,today);
+  return {now,base,expect,diff:now-expect};
+}
+function balPreview(){
+  const p=$('balPreview'),c=balCalc();
+  if(!c){p.innerHTML='';return}
+  if(!c.base){p.innerHTML=`오늘 가진 돈 <b>${won(c.now)}</b>을 기준으로 잡아요. 다음에 맞출 때부터 차이를 계산해요.`;return}
+  p.innerHTML=`가계부대로라면 지금 <b>${won(c.expect)}</b> 있어야 해요.<br>실제는 ${won(c.now)} → `+(c.diff===0?'<b>딱 맞아요!</b>':c.diff<0?`<b>${won(-c.diff)}</b>을 '기록 안 한 지출'로 넣어요.`:`<b>${won(c.diff)}</b>을 '기록 안 한 수입'으로 넣어요.`);
+}
+moneyInput($('balNow'));$('balNow').addEventListener('input',balPreview);
+$('balBase').addEventListener('click',e=>{if(e.target.id==='balReset'){const b=state.settings.balAnchor||{};delete b[book];state.settings.balAnchor=b;save();renderBal();toast('기준을 지웠어요. 다시 잡아 주세요')}});
+$('balGo').onclick=()=>{
+  const c=balCalc();
+  if(!c){toast('지금 가진 돈을 입력해 주세요');$('balNow').focus();return}
+  const today=todayStr();
+  if(c.base&&c.diff!==0){
+    const tx={id:newId(),type:c.diff<0?'out':'in',amount:Math.abs(c.diff),cat:'잔액 맞추기',memo:c.diff<0?'기록 안 한 지출':'기록 안 한 수입',
+      detail:`잔액 맞추기: 계산 ${won(c.expect)} / 실제 ${won(c.now)}`,date:today,at:Date.now()};
+    if(isDad())tx.book='dad';
+    state.tx.push(tx);
+  }
+  setAnchor({date:today,at:Date.now()+1,amount:c.now});
+  $('balNow').value='';save();view=periodOf(today);render();
+  toast(!c.base?`오늘 ${won(c.now)}을 기준으로 잡았어요`:c.diff===0?'딱 맞아요! 기준을 오늘로 옮겼어요':`${won(Math.abs(c.diff))} 맞췄어요. 실수였다면 되돌리기(↶)`);
+};
+
 $('resetBtn').onclick=()=>{
   const b=$('resetBtn'),n=state.tx.length;
   openPop(b,`<p class="popMsg"><b>내역 ${n}건</b>을 모두 지울까요?<br><span style="font-size:13px;color:var(--sub)">고정 항목·저축·카드·예산은 그대로예요. 지우기 전에 백업 파일을 저장해요.</span></p><div class="pkFoot"><button type="button" data-a="cancel">취소</button><button type="button" class="pkDanger" data-a="ok">지우고 새로 시작</button></div>`,el=>{
