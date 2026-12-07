@@ -512,6 +512,7 @@ button.cell:hover{filter:brightness(.94)}
 .fixedList li b{font-weight:600}
 .fixedList .when{display:block;font-size:12.5px;color:var(--sub)}
 .fixedList li.off{opacity:.55}
+.wkBtn.on{background:var(--hl);border-color:transparent;color:var(--hl-ink)}
 .fixedList .acc{display:block;font-size:12.5px;color:var(--ink);font-weight:600;margin-top:1px}
 .sec .pickBtn{background:var(--card)}
 .earlyBtn,.moveBtn{border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:0 8px;margin-left:5px;font-size:11.5px;font-weight:600}
@@ -1221,7 +1222,7 @@ function canEarly(i){return sd()>1&&(i.day||1)<sd()}
 function incomeDate(i,key){return i.early&&canEarly(i)?fixedDate(i,shiftYm(key,-1)):fixedDate(i,key)}
 // 고정수입 기간은 '실제로 돈이 들어오는 달'로 보여 주고 고른다 (안에서는 기간 키로 저장)
 function payKey(i,ym){const [y,m]=ym.split('-').map(Number);const k=periodOf(`${ym}-${pad(Math.min(i.day||1,new Date(y,m,0).getDate()))}`);return i.early&&canEarly(i)?shiftYm(k,1):k}
-function payMonth(i,key){return incomeDate(i,key).slice(0,7)}
+function payMonth(i,key){return (i.early&&canEarly(i)?fixedBase(i,shiftYm(key,-1)):fixedBase(i,key)).slice(0,7)}
 function ymLabel(ym){const [y,m]=ym.split('-').map(Number);return `${y!==new Date().getFullYear()?String(y).slice(2)+'년 ':''}${m}월`}
 const incInRange=(f,key)=>(!f.start||f.start<=key)&&(!f.end||key<=f.end);
 function activeIncomes(key){return incList().filter(f=>incInRange(f,key)&&!skipped(f,key))}
@@ -1293,7 +1294,16 @@ function yearlyDate(f,key){
   }
   return null;
 }
-function fixedDate(f,key){
+// 주말 조정: f.wk가 'before'면 금요일로 앞당기고, 'after'면 월요일로 미룸
+function shiftWk(ds,wk){
+  if(!wk)return ds;const d=new Date(ds+'T00:00'),w=d.getDay();
+  if(w===6)d.setDate(d.getDate()+(wk==='before'?-1:2));else if(w===0)d.setDate(d.getDate()+(wk==='before'?-2:1));else return ds;
+  return fmtDate(d);
+}
+function fixedDate(f,key){return shiftWk(fixedBase(f,key),f.wk)}
+const wkLabel=f=>f.wk==='before'?'주말이면 금요일에':f.wk==='after'?'주말이면 월요일에':'주말에도 그날';
+const wkBtn=f=>`<button type="button" class="moveBtn wkBtn${f.wk?' on':''}" data-wk="${esc(f.id)}" title="눌러서 바꾸기: 그날 그대로 → 금요일에 → 월요일에">${wkLabel(f)}</button>`;
+function fixedBase(f,key){
   if(f.cycle==='year')return yearlyDate(f,key)||`${key}-${pad(Math.min(f.day||1,28))}`;
   const {start}=periodRange(key);
   const day=f.day||1;
@@ -1598,7 +1608,7 @@ function render(){
   if(document.activeElement!==$('bookNameIn'))$('bookNameIn').value=bookName();
   const it=$('incTotal');it.hidden=!incs.length;
   if(incs.length){$('incSum').textContent=won(allowance);$('incShare').textContent=`${incs.length}개`}
-  $('incList').innerHTML=[...incList()].sort((a,b)=>(a.start||'').localeCompare(b.start||'')).map(f=>{const live=(!f.start||f.start<=view)&&(!f.end||view<=f.end);return `<li class="${live?'':'off'}"><span><b>${esc(f.name)}</b>${live?'':' <small style="color:var(--sub)">(이번 기간엔 없음)</small>'}<span class="when">매월 ${f.day||1}일 · <button type="button" class="moveBtn" style="margin-left:0" data-incstart="${esc(f.id)}" aria-expanded="false" title="처음 받는 달 바꾸기">${f.start?ymLabel(payMonth(f,f.start))+'부터':'처음부터'} ✎</button><button type="button" class="moveBtn" data-incend="${esc(f.id)}" aria-expanded="false" title="마지막으로 받는 달 정하기">${f.end?ymLabel(payMonth(f,f.end))+'까지':'계속'} ✎</button>${canEarly(f)?`<button type="button" class="earlyBtn" data-early="${esc(f.id)}" aria-pressed="${!!f.early}" title="눌러서 바꾸기">${f.early?'다음 기간에 쓸 돈':'받은 기간에 쓸 돈'}</button>`:''}</span></span><span>${won(f.amount)}</span><button class="del" data-delinc="${esc(f.id)}" aria-label="${esc(f.name)} 고정수입 그만두기">✕</button></li>`}).join('');
+  $('incList').innerHTML=[...incList()].sort((a,b)=>(a.start||'').localeCompare(b.start||'')).map(f=>{const live=(!f.start||f.start<=view)&&(!f.end||view<=f.end);return `<li class="${live?'':'off'}"><span><b>${esc(f.name)}</b>${live?'':' <small style="color:var(--sub)">(이번 기간엔 없음)</small>'}<span class="when">매월 ${f.day||1}일 · <button type="button" class="moveBtn" style="margin-left:0" data-incstart="${esc(f.id)}" aria-expanded="false" title="처음 받는 달 바꾸기">${f.start?ymLabel(payMonth(f,f.start))+'부터':'처음부터'} ✎</button><button type="button" class="moveBtn" data-incend="${esc(f.id)}" aria-expanded="false" title="마지막으로 받는 달 정하기">${f.end?ymLabel(payMonth(f,f.end))+'까지':'계속'} ✎</button>${wkBtn(f)}${canEarly(f)?`<button type="button" class="earlyBtn" data-early="${esc(f.id)}" aria-pressed="${!!f.early}" title="눌러서 바꾸기">${f.early?'다음 기간에 쓸 돈':'받은 기간에 쓸 돈'}</button>`:''}</span></span><span>${won(f.amount)}</span><button class="del" data-delinc="${esc(f.id)}" aria-label="${esc(f.name)} 고정수입 그만두기">✕</button></li>`}).join('');
   if(document.activeElement!==$('startDay'))$('startDay').value=sd();
 
   const ft=$('fixedTotal');ft.hidden=!fixed.length;
@@ -1607,18 +1617,22 @@ function render(){
     const base=budget||allowance;
     $('fixedShare').textContent=`${fixed.length}개`+(base?`, ${budget?'쓸 돈':'받는 돈'}의 ${Math.round(fixedAll/base*100)}%`:'');
   }
-  const fxMon=(f,k)=>{const d=f.cycle==='year'?yearlyDate(f,k):fixedDate(f,k);return ymLabel((d||k+'-01').slice(0,7))};
+  const fxMon=(f,k)=>{const d=f.cycle==='year'?yearlyDate(f,k):fixedBase(f,k);return ymLabel((d||k+'-01').slice(0,7))};
   $('fixedList').innerHTML=fixedList().filter(f=>!f.save).sort((a,b)=>(a.end?1:0)-(b.end?1:0)||(a.start||'').localeCompare(b.start||'')).map(f=>{
     const ended=f.end&&f.end<view,future=f.start&&f.start>view,yr=f.cycle==='year';
     const state=ended?'취소함':future?'예정':yr&&!yearlyDate(f,view)?'이번 기간엔 결제 없음':'';
-    return `<li class="${ended||future?'off':''}"><span><b>${esc(f.name)}</b>${state?` <small style="color:var(--sub)">(${state})</small>`:''}<span class="when">${yr?`매년 ${f.month}월 ${f.day||1}일`:`매월 ${f.day||1}일`} · ${yr?'':`<button type="button" class="moveBtn" style="margin-left:0" data-fxstart="${esc(f.id)}" aria-expanded="false" title="처음 결제한 달 바꾸기">${f.start?fxMon(f,f.start)+'부터':'처음부터'} ✎</button>`}<button type="button" class="moveBtn" data-fxend="${esc(f.id)}" aria-expanded="false" title="마지막 결제 달 정하기">${f.end?fxMon(f,f.end)+'까지':'계속'} ✎</button>${lite()||yr?'':`<button type="button" class="moveBtn" data-tosave="${esc(f.id)}">저축으로 옮기기</button>`}</span></span><span>${won(f.amount)}${yr?'<small style="color:var(--sub)">/년</small>':''}</span><button class="del" data-delfx="${esc(f.id)}" aria-expanded="false" aria-label="${esc(f.name)} 구독 취소·지우기" title="구독 취소·지우기">✕</button></li>`;
+    return `<li class="${ended||future?'off':''}"><span><b>${esc(f.name)}</b>${state?` <small style="color:var(--sub)">(${state})</small>`:''}<span class="when">${yr?`매년 ${f.month}월 ${f.day||1}일`:`매월 ${f.day||1}일`} · ${yr?'':`<button type="button" class="moveBtn" style="margin-left:0" data-fxstart="${esc(f.id)}" aria-expanded="false" title="처음 결제한 달 바꾸기">${f.start?fxMon(f,f.start)+'부터':'처음부터'} ✎</button>`}<button type="button" class="moveBtn" data-fxend="${esc(f.id)}" aria-expanded="false" title="마지막 결제 달 정하기">${f.end?fxMon(f,f.end)+'까지':'계속'} ✎</button>${wkBtn(f)}${lite()||yr?'':`<button type="button" class="moveBtn" data-tosave="${esc(f.id)}">저축으로 옮기기</button>`}</span></span><span>${won(f.amount)}${yr?'<small style="color:var(--sub)">/년</small>':''}</span><button class="del" data-delfx="${esc(f.id)}" aria-expanded="false" aria-label="${esc(f.name)} 구독 취소·지우기" title="구독 취소·지우기">✕</button></li>`;
   }).join('');
 
   $('cardSec').hidden=!(APP.card&&!lite());
   $('cardList').innerHTML=cards().map(c=>`<li><span><b>💳 ${esc(c.name)}</b><span class="when">${cardCycleText(c)}</span></span><span></span><button class="del" data-delcard="${esc(c.id)}" aria-label="${esc(c.name)} 카드 지우기">✕</button></li>`).join('');
   const st=$('svTotal');st.hidden=!savings.length;
   if(savings.length){$('svSum').textContent=won(saveAll);$('svShare').textContent=`${savings.length}개`+(allowance?`, 받는 돈의 ${Math.round(saveAll/allowance*100)}%`:'')}
-  $('svList').innerHTML=savings.map(f=>{const so=savedSoFar(f);return `<li><span><b>${esc(f.name)}</b><span class="when">매월 ${f.day||1}일 · <button type="button" class="moveBtn" style="margin-left:0" data-svstart="${esc(f.id)}" aria-expanded="false" title="처음 넣은 달 바꾸기">${f.start?`${f.start.slice(0,4)}년 ${Number(f.start.slice(5))}월`:'처음'}부터 ✎</button><button type="button" class="moveBtn" data-tosave="${esc(f.id)}">고정지출로 옮기기</button></span><span class="acc">지금까지 ${so.n}번 · ${won(so.sum)}</span></span><span>${won(f.amount)}</span><button class="del" data-delfx="${esc(f.id)}" aria-label="${esc(f.name)} 저축 그만두기">✕</button></li>`}).join('');
+  $('svList').innerHTML=fixedList().filter(f=>f.save).sort((a,b)=>(a.end?1:0)-(b.end?1:0)||(a.start||'').localeCompare(b.start||'')).map(f=>{
+    const so=savedSoFar(f),ended=f.end&&f.end<view,future=f.start&&f.start>view,sk=skipped(f,view);
+    const st=ended?'그만둠':future?'예정':sk?'이번 달 건너뜀':'';
+    return `<li class="${ended||future?'off':''}"><span><b>${esc(f.name)}</b>${st?` <small style="color:var(--sub)">(${st})</small>`:''}<span class="when">매월 ${f.day||1}일 · <button type="button" class="moveBtn" style="margin-left:0" data-fxstart="${esc(f.id)}" aria-expanded="false" title="처음 넣은 달 바꾸기">${f.start?ymLabel(fixedBase(f,f.start).slice(0,7))+'부터':'처음부터'} ✎</button><button type="button" class="moveBtn" data-fxend="${esc(f.id)}" aria-expanded="false" title="마지막으로 넣는 달 정하기">${f.end?ymLabel(fixedBase(f,f.end).slice(0,7))+'까지':'계속'} ✎</button>${wkBtn(f)}<button type="button" class="moveBtn" data-tosave="${esc(f.id)}">고정지출로 옮기기</button></span><span class="acc">지금까지 ${so.n}번 · ${won(so.sum)}</span></span><span>${won(f.amount)}</span><button class="del" data-delfx="${esc(f.id)}" aria-expanded="false" aria-label="${esc(f.name)} 저축 그만두기">✕</button></li>`;
+  }).join('');
 
   if(typeof renderBal==='function')renderBal();
   const lb=state.settings.lastBackup,note=$('bkNote');
@@ -1938,7 +1952,8 @@ $('addSaving').onclick=()=>{
   let day=Math.round(Number($('svDay').value))||1;day=Math.max(1,Math.min(31,day));
   if(!name){toast('이름을 입력해 주세요.');$('svName').focus();return}
   if(!amount){toast('금액을 입력해 주세요.');$('svAmt').focus();return}
-  setFixedList(fixedList().concat({id:newId(),name,amount,day,start:$('svStart').value||view,save:true}));
+  const ns={id:newId(),name,amount,day,start:view,save:true};if($('svStart').value)ns.start=payKey(ns,$('svStart').value);
+  setFixedList(fixedList().concat(ns));
   save();$('svName').value='';$('svAmt').value='';$('svDay').value='';$('svStart').value='';
   render();toast('저축을 추가했어요');
 };
@@ -1994,6 +2009,12 @@ function onFixedClick(e){
   });
 }
 $('fixedList').addEventListener('click',onFixedClick);
+$('settings').addEventListener('click',e=>{
+  const w=e.target.closest('[data-wk]');if(!w)return;
+  const f=incList().find(x=>x.id===w.dataset.wk)||fixedList().find(x=>x.id===w.dataset.wk);if(!f)return;
+  f.wk=!f.wk?'before':f.wk==='before'?'after':undefined;if(!f.wk)delete f.wk;
+  save();render();toast(`${f.name}: ${f.wk==='before'?'주말이면 금요일에 들어온/나간 걸로 해요':f.wk==='after'?'주말이면 월요일에 들어온/나간 걸로 해요':'주말이어도 그날로 해요'}`);
+});
 $('svList').addEventListener('click',onFixedClick);
 
 /* ---------- 위시리스트 ---------- */
