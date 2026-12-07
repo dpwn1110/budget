@@ -446,6 +446,11 @@ button.cell:hover{filter:brightness(.94)}
 .popAfter{margin:10px 0 0;font-size:12.5px;color:var(--sub);min-height:1.5em}
 .popAfter b{color:var(--ink)}
 .popMsg{margin:4px 0 2px;font-size:14px;line-height:1.5}
+.popList{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.popList button{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600;text-align:left}
+.popList button:hover{background:var(--card)}
+.popList button small{display:block;font-size:11.5px;font-weight:500;color:var(--sub)}
+.popList .danger{color:var(--warn)}
 .pkFoot .pkMain,.pkFoot .pkMain:hover{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .pkFoot .pkDanger,.pkFoot .pkDanger:hover{background:var(--warn);color:#fff;border-color:var(--warn)}
 
@@ -988,6 +993,10 @@ button.cell:hover{filter:brightness(.94)}
           <div class="field"><label for="fxAmt">금액</label><input id="fxAmt" type="text" inputmode="numeric" autocomplete="off" placeholder="0"></div>
           <div class="field small"><label for="fxDay">결제일</label><input id="fxDay" type="number" min="1" max="31" placeholder="15"></div>
         </div>
+        <div class="row">
+          <div class="field"><label for="fxCycle">주기</label><select id="fxCycle"><option value="month">매달</option><option value="year">매년 (연간 구독)</option></select></div>
+          <div class="field" id="fxMonthBox" hidden><label for="fxMonth">결제하는 달</label><select id="fxMonth"><option value="1">1월</option><option value="2">2월</option><option value="3">3월</option><option value="4">4월</option><option value="5">5월</option><option value="6">6월</option><option value="7">7월</option><option value="8">8월</option><option value="9">9월</option><option value="10">10월</option><option value="11">11월</option><option value="12">12월</option></select></div>
+        </div>
         <button class="ghost" id="addFixed">고정지출 추가</button>
       </div>
     </section>
@@ -1223,7 +1232,7 @@ function spentBetween(a,b){
   return sum;
 }
 // 고정지출과 저축은 같은 목록에 있고, 저축은 save:true
-function activeAll(key){return fixedList().filter(f=>(!f.start||f.start<=key)&&(!f.end||key<=f.end))}
+function activeAll(key){return fixedList().filter(f=>(!f.start||f.start<=key)&&(!f.end||key<=f.end)&&(f.cycle!=='year'||!!yearlyDate(f,key)))}
 function activeFixed(key){return activeAll(key).filter(f=>!f.save)}
 // 건너뛰기: 그 기간에 못 넣은 저축·못 받은 고정수입은 f.skip에 기간 키로 기록
 function skipped(f,key){return Array.isArray(f.skip)&&f.skip.includes(key)}
@@ -1275,7 +1284,17 @@ function carryBefore(key){
   return s;
 }
 function activeSavings(key){return lite()?[]:activeAll(key).filter(f=>f.save&&!skipped(f,key))}
+// 연간 구독: 이 기간 안에 결제하는 날이 있으면 그 날, 없으면 null
+function yearlyDate(f,key){
+  const {start,end}=periodRange(key);
+  for(const y of new Set([start.getFullYear(),end.getFullYear()])){
+    const last=new Date(y,f.month,0).getDate(),d=new Date(y,f.month-1,Math.min(f.day||1,last));
+    if(d>=start&&d<=end)return fmtDate(d);
+  }
+  return null;
+}
 function fixedDate(f,key){
+  if(f.cycle==='year')return yearlyDate(f,key)||`${key}-${pad(Math.min(f.day||1,28))}`;
   const {start}=periodRange(key);
   const day=f.day||1;
   let y=start.getFullYear(),m=start.getMonth();
@@ -1454,7 +1473,7 @@ function render(){
 
   // 내역
   const items=txs.map(t=>({...t,kind:'tx'}));
-  fixed.forEach(f=>{const date=fixedDate(f,view);items.push({id:f.id,kind:'fixed',type:'out',amount:f.amount,cat:'고정',memo:f.name,date,at:0,pending:date>todayS})});
+  fixed.forEach(f=>{const date=fixedDate(f,view);items.push({id:f.id,kind:'fixed',type:'out',amount:f.amount,cat:'고정',memo:f.name,date,at:0,yearly:f.cycle==='year',pending:date>todayS})});
   savings.forEach(f=>{const date=fixedDate(f,view);items.push({id:f.id,kind:'save',type:'out',amount:f.amount,cat:'저축',memo:f.name,date,at:0,pending:date>todayS})});
   incList().filter(i=>incInRange(i,view)&&skipped(i,view)).forEach(i=>items.push({id:i.id,kind:'allow',type:'in',amount:i.amount,cat:i.name,memo:i.name,date:incomeDate(i,view),at:-1,skipped:true}));
   skippedSv.forEach(f=>items.push({id:f.id,kind:'save',type:'out',amount:f.amount,cat:'저축',memo:f.name,date:fixedDate(f,view),at:0,skipped:true}));
@@ -1491,7 +1510,7 @@ function render(){
       const title=esc(it.memo||(it.cat==='?'?'출처 모름':it.cat));
       const skipBtn=it.kind==='save'?`<button type="button" class="skipBtn" data-skip="${esc(it.id)}">${it.skipped?'다시 넣기':'이번 달 건너뛰기'}</button>`:
         it.kind==='allow'?`<button type="button" class="skipBtn" data-skip="${esc(it.id)}">${it.skipped?'다시 받기':'이번 달 안 받음'}</button>`:'';
-      const sub=it.skipped?(it.kind==='allow'?'이번 달은 안 받음':'이번 달은 건너뜀'):it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?'매달 나가는 돈':it.kind==='save'?'매달 모으는 돈':it.kind==='allow'?'매달 들어오는 돈':it.kind==='bill'?`카드값 출금 · ${it.n}건`:'';
+      const sub=it.skipped?(it.kind==='allow'?'이번 달은 안 받음':'이번 달은 건너뜀'):it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?(it.yearly?'1년에 한 번 나가는 돈':'매달 나가는 돈'):it.kind==='save'?'매달 모으는 돈':it.kind==='allow'?'매달 들어오는 돈':it.kind==='bill'?`카드값 출금 · ${it.n}건`:'';
       // 카테고리는 제목 옆 작은 태그로 (세부 사항과 구분)
       const tag=it.kind==='tx'&&it.memo&&it.cat!=='?'?`<span class="catTag">${esc(it.cat)}</span>`:'';
       const delBtn=it.kind==='tx'?`<button class="del" data-del="${esc(it.id)}" aria-label="${title} 삭제">✕</button>`:'<span style="width:30px"></span>';
@@ -1500,7 +1519,7 @@ function render(){
       const detail=it.detail?`<p>${esc(it.detail)}</p>`:'';
       if(compact){
         const dt=new Date(it.date+'T00:00');
-        const kind=it.skipped?(it.kind==='allow'?'안 받음':'건너뜀'):it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?'고정':it.kind==='save'?'저축':it.kind==='allow'?'고정수입':it.kind==='bill'?'카드값 출금':'';
+        const kind=it.skipped?(it.kind==='allow'?'안 받음':'건너뜀'):it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?(it.yearly?'연간':'고정'):it.kind==='save'?'저축':it.kind==='allow'?'고정수입':it.kind==='bill'?'카드값 출금':'';
         return `<div class="${cls}"${editAttrs}><span class="txText"><span class="txTitle"><b>${title}</b></span><span class="cSub">${dt.getMonth()+1}.${dt.getDate()} (${wd[dt.getDay()]})${kind?` · ${kind}`:''}${tag}${payTag}${skipBtn}</span>${detail}</span><span class="amt">${sign}${won(it.amount)}</span>${it.kind==='tx'?delBtn:''}</div>`;
       }
       return `<div class="${cls}"${editAttrs}><span class="badge" aria-hidden="true">${it.kind==='bill'?'💳':badge}</span><span class="txText"><span class="txTitle"><b>${title}</b>${tag}</span>${sub||payTag?`<span>${sub}${payTag}${skipBtn}</span>`:''}${detail}</span><span class="amt">${sign}${won(it.amount)}</span>${delBtn}</div>`;
@@ -1588,7 +1607,12 @@ function render(){
     const base=budget||allowance;
     $('fixedShare').textContent=`${fixed.length}개`+(base?`, ${budget?'쓸 돈':'받는 돈'}의 ${Math.round(fixedAll/base*100)}%`:'');
   }
-  $('fixedList').innerHTML=fixed.map(f=>`<li><span><b>${esc(f.name)}</b><span class="when">매월 ${f.day||1}일${lite()?'':`<button type="button" class="moveBtn" data-tosave="${esc(f.id)}">저축으로 옮기기</button>`}</span></span><span>${won(f.amount)}</span><button class="del" data-delfx="${esc(f.id)}" aria-label="${esc(f.name)} 고정지출 그만두기">✕</button></li>`).join('');
+  const fxMon=(f,k)=>{const d=f.cycle==='year'?yearlyDate(f,k):fixedDate(f,k);return ymLabel((d||k+'-01').slice(0,7))};
+  $('fixedList').innerHTML=fixedList().filter(f=>!f.save).sort((a,b)=>(a.end?1:0)-(b.end?1:0)||(a.start||'').localeCompare(b.start||'')).map(f=>{
+    const ended=f.end&&f.end<view,future=f.start&&f.start>view,yr=f.cycle==='year';
+    const state=ended?'취소함':future?'예정':yr&&!yearlyDate(f,view)?'이번 기간엔 결제 없음':'';
+    return `<li class="${ended||future?'off':''}"><span><b>${esc(f.name)}</b>${state?` <small style="color:var(--sub)">(${state})</small>`:''}<span class="when">${yr?`매년 ${f.month}월 ${f.day||1}일`:`매월 ${f.day||1}일`} · ${yr?'':`<button type="button" class="moveBtn" style="margin-left:0" data-fxstart="${esc(f.id)}" aria-expanded="false" title="처음 결제한 달 바꾸기">${f.start?fxMon(f,f.start)+'부터':'처음부터'} ✎</button>`}<button type="button" class="moveBtn" data-fxend="${esc(f.id)}" aria-expanded="false" title="마지막 결제 달 정하기">${f.end?fxMon(f,f.end)+'까지':'계속'} ✎</button>${lite()||yr?'':`<button type="button" class="moveBtn" data-tosave="${esc(f.id)}">저축으로 옮기기</button>`}</span></span><span>${won(f.amount)}${yr?'<small style="color:var(--sub)">/년</small>':''}</span><button class="del" data-delfx="${esc(f.id)}" aria-expanded="false" aria-label="${esc(f.name)} 구독 취소·지우기" title="구독 취소·지우기">✕</button></li>`;
+  }).join('');
 
   $('cardSec').hidden=!(APP.card&&!lite());
   $('cardList').innerHTML=cards().map(c=>`<li><span><b>💳 ${esc(c.name)}</b><span class="when">${cardCycleText(c)}</span></span><span></span><button class="del" data-delcard="${esc(c.id)}" aria-label="${esc(c.name)} 카드 지우기">✕</button></li>`).join('');
@@ -1885,10 +1909,13 @@ $('addFixed').onclick=()=>{
   let day=Math.round(Number($('fxDay').value))||1;day=Math.max(1,Math.min(31,day));
   if(!name){toast('이름을 입력해 주세요.');$('fxName').focus();return}
   if(!amount){toast('금액을 입력해 주세요.');$('fxAmt').focus();return}
-  setFixedList(fixedList().concat({id:newId(),name,amount,day,start:view}));
-  save();$('fxName').value='';$('fxAmt').value='';$('fxDay').value='';
-  render();toast('고정지출을 추가했어요');
+  const nf={id:newId(),name,amount,day,start:view};
+  if($('fxCycle').value==='year'){nf.cycle='year';nf.month=Number($('fxMonth').value)}
+  setFixedList(fixedList().concat(nf));
+  save();$('fxName').value='';$('fxAmt').value='';$('fxDay').value='';$('fxCycle').value='month';$('fxMonthBox').hidden=true;
+  render();toast(nf.cycle==='year'?`연간 구독을 추가했어요 (매년 ${nf.month}월 ${day}일)`:'고정지출을 추가했어요');
 };
+$('fxCycle').onchange=()=>{$('fxMonthBox').hidden=$('fxCycle').value!=='year';if(!$('fxMonthBox').hidden)$('fxMonth').value=String(new Date().getMonth()+1)};
 $('addCard').onclick=()=>{
   const name=$('cdName').value.trim();
   let payDay=Math.round(Number($('cdPay').value))||0,cut=Math.round(Number($('cdCut').value))||0;
@@ -1934,12 +1961,37 @@ function onFixedClick(e){
     if(f.save)delete f.save;else f.save=true;
     save();render();toast(f.save?`${f.name}을(를) 저축으로 옮겼어요`:`${f.name}을(를) 고정지출로 옮겼어요`);return;
   }
+  const se=e.target.closest('[data-fxstart],[data-fxend]');
+  if(se){
+    const isEnd=!!se.dataset.fxend,f=fixedList().find(x=>x.id===(se.dataset.fxend||se.dataset.fxstart));if(!f)return;
+    const k0=isEnd?f.end:f.start,cur=k0?((f.cycle==='year'?yearlyDate(f,k0):fixedDate(f,k0))||k0+'-01').slice(0,7):ymOf(new Date());
+    openPicker(se,'month',cur,v=>{
+      if(isEnd){
+        if(!v){delete f.end;save();render();toast(`${f.name}: 계속 나가요`);return}
+        const k=payKey(f,v);if(f.start&&k<f.start){toast('마지막 달이 처음 달보다 빨라요');return}
+        f.end=k;save();render();toast(`${f.name}: ${ymLabel(v)}까지 나가요`);
+      }else{
+        if(!v)return;const k=payKey(f,v);if(f.end&&k>f.end){toast('처음 달이 마지막 달보다 늦어요');return}
+        f.start=k;save();render();toast(`${f.name}: ${ymLabel(v)}부터 나가요`);
+      }
+    },isEnd);
+    return;
+  }
   const b=e.target.closest('[data-delfx]');if(!b)return;
   const f=fixedList().find(x=>x.id===b.dataset.delfx);if(!f)return;
-  const prev=shiftYm(view,-1);
-  if(f.start&&f.start>prev)setFixedList(fixedList().filter(x=>x!==f));
-  else f.end=prev;
-  save();render();toast(`${f.name}을(를) 이번 달부터 뺐어요`);
+  const prev=shiftYm(view,-1),isSave=!!f.save,ended=f.end&&f.end<view;
+  const opts=isSave?`<button type="button" data-a="stop">이번 달부터 그만 넣어요</button>`:
+    (ended?'':`<button type="button" data-a="next">이번 달은 결제됐어요 · 다음 달부터 취소</button><button type="button" data-a="stop">이번 달부터 안 나가요</button>`);
+  openPop(b,`<p class="popMsg"><b>${esc(f.name)}</b> ${isSave?'저축을 그만둘까요?':ended?'은(는) 이미 취소했어요.':'구독을 취소할까요?'}</p><div class="popList">${opts}<button type="button" data-a="del" class="danger">목록에서 완전히 지우기 <small>지난 기록에서도 빠져요</small></button><button type="button" data-a="cancel">닫기</button></div>`,el=>{
+    el.addEventListener('click',ev=>{const c=ev.target.closest('button');if(!c)return;closePicker();const a=c.dataset.a;
+      if(a==='cancel'){b.focus();return}
+      if(a==='del'){setFixedList(fixedList().filter(x=>x!==f));save();render();toast(`${f.name}을(를) 지웠어요 (되돌리기 가능)`);return}
+      const endKey=a==='next'?view:prev;
+      if(f.start&&f.start>endKey)setFixedList(fixedList().filter(x=>x!==f));else f.end=endKey;
+      save();render();toast(a==='next'?`${f.name}: 이번 달까지만 나가요`:`${f.name}: 이번 달부터 안 나가요`);
+    });
+    el.querySelector('button').focus();
+  });
 }
 $('fixedList').addEventListener('click',onFixedClick);
 $('svList').addEventListener('click',onFixedClick);
