@@ -505,6 +505,7 @@ button.cell:hover{filter:brightness(.94)}
 .fixedList li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .fixedList li b{font-weight:600}
 .fixedList .when{display:block;font-size:12.5px;color:var(--sub)}
+.fixedList li.off{opacity:.55}
 .fixedList .acc{display:block;font-size:12.5px;color:var(--ink);font-weight:600;margin-top:1px}
 .sec .pickBtn{background:var(--card)}
 .earlyBtn,.moveBtn{border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:0 8px;margin-left:5px;font-size:11.5px;font-weight:600}
@@ -887,6 +888,7 @@ button.cell:hover{filter:brightness(.94)}
         </div>
         <div class="row">
           <div class="field"><label for="inStart">언제부터</label><select id="inStart"><option value="this">이번 기간부터</option><option value="next">다음 기간부터 (이번 건 이미 입력함)</option></select></div>
+          <div class="field"><label for="inEndBtn">마지막으로 받는 달 (선택)</label><input id="inEnd" type="hidden"><button type="button" class="pickBtn" id="inEndBtn" aria-haspopup="dialog" aria-expanded="false"><span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="3.5" width="11" height="10" rx="2.5"/><path d="M2.5 7h11M5.5 2v3M10.5 2v3"/></svg></button></div>
         </div>
         <div class="row" id="inEarlyRow" hidden>
           <div class="field"><label for="inEarly">이 돈은</label><select id="inEarly"><option value="next">다음 기간에 쓸 돈 (용돈 받는 날 전에 미리 들어옴)</option><option value="same">받은 기간에 쓸 돈</option></select></div>
@@ -1128,6 +1130,10 @@ function updateUndo(){
 // 용돈 받는 날 전에 들어오는 수입을 '다음 기간에 쓸 돈'으로 정하면, 이 기간 몫은 직전 기간 끝에 들어온 돈
 function canEarly(i){return sd()>1&&(i.day||1)<sd()}
 function incomeDate(i,key){return i.early&&canEarly(i)?fixedDate(i,shiftYm(key,-1)):fixedDate(i,key)}
+// 고정수입 기간은 '실제로 돈이 들어오는 달'로 보여 주고 고른다 (안에서는 기간 키로 저장)
+function payKey(i,ym){const [y,m]=ym.split('-').map(Number);const k=periodOf(`${ym}-${pad(Math.min(i.day||1,new Date(y,m,0).getDate()))}`);return i.early&&canEarly(i)?shiftYm(k,1):k}
+function payMonth(i,key){return incomeDate(i,key).slice(0,7)}
+function ymLabel(ym){const [y,m]=ym.split('-').map(Number);return `${y!==new Date().getFullYear()?String(y).slice(2)+'년 ':''}${m}월`}
 function activeIncomes(key){return incList().filter(f=>(!f.start||f.start<=key)&&(!f.end||key<=f.end))}
 function spentBetween(a,b){
   let sum=bookTx().filter(t=>t.type==='out'&&t.date>=a&&t.date<=b).reduce((s,t)=>s+t.amount,0);
@@ -1490,7 +1496,7 @@ function render(){
   if(document.activeElement!==$('bookNameIn'))$('bookNameIn').value=bookName();
   const it=$('incTotal');it.hidden=!incs.length;
   if(incs.length){$('incSum').textContent=won(allowance);$('incShare').textContent=`${incs.length}개`}
-  $('incList').innerHTML=incs.map(f=>`<li><span><b>${esc(f.name)}</b><span class="when">매월 ${f.day||1}일${canEarly(f)?`<button type="button" class="earlyBtn" data-early="${esc(f.id)}" aria-pressed="${!!f.early}" title="눌러서 바꾸기">${f.early?'다음 기간에 쓸 돈':'받은 기간에 쓸 돈'}</button>`:''}</span></span><span>${won(f.amount)}</span><button class="del" data-delinc="${esc(f.id)}" aria-label="${esc(f.name)} 고정수입 그만두기">✕</button></li>`).join('');
+  $('incList').innerHTML=[...incList()].sort((a,b)=>(a.start||'').localeCompare(b.start||'')).map(f=>{const live=(!f.start||f.start<=view)&&(!f.end||view<=f.end);return `<li class="${live?'':'off'}"><span><b>${esc(f.name)}</b>${live?'':' <small style="color:var(--sub)">(이번 기간엔 없음)</small>'}<span class="when">매월 ${f.day||1}일 · <button type="button" class="moveBtn" style="margin-left:0" data-incstart="${esc(f.id)}" aria-expanded="false" title="처음 받는 달 바꾸기">${f.start?ymLabel(payMonth(f,f.start))+'부터':'처음부터'} ✎</button><button type="button" class="moveBtn" data-incend="${esc(f.id)}" aria-expanded="false" title="마지막으로 받는 달 정하기">${f.end?ymLabel(payMonth(f,f.end))+'까지':'계속'} ✎</button>${canEarly(f)?`<button type="button" class="earlyBtn" data-early="${esc(f.id)}" aria-pressed="${!!f.early}" title="눌러서 바꾸기">${f.early?'다음 기간에 쓸 돈':'받은 기간에 쓸 돈'}</button>`:''}</span></span><span>${won(f.amount)}</span><button class="del" data-delinc="${esc(f.id)}" aria-label="${esc(f.name)} 고정수입 그만두기">✕</button></li>`}).join('');
   if(document.activeElement!==$('startDay'))$('startDay').value=sd();
 
   const ft=$('fixedTotal');ft.hidden=!fixed.length;
@@ -1539,6 +1545,7 @@ function bindPick(inputId,btnId,fmt,ph){
 bindPick('date','dateBtn',dateLabel,'날짜 고르기');
 bindPick('wDue','wDueBtn',monthLabel,'정하지 않음');
 bindPick('svStart','svStartBtn',monthLabel,'이번 달부터');
+bindPick('inEnd','inEndBtn',monthLabel,'계속 받아요');
 const picker=document.createElement('div');picker.className='picker';picker.hidden=true;picker.setAttribute('role','dialog');picker.setAttribute('aria-label','날짜 고르기');document.body.appendChild(picker);
 let pk=null;
 const ARW=d=>`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
@@ -1609,6 +1616,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pk){e.preventDefaul
 addEventListener('resize',()=>{if(pk)placePicker()});
 addEventListener('scroll',e=>{if(pk&&!picker.contains(e.target))placePicker()},true);
 $('dateBtn').onclick=()=>openPicker($('dateBtn'),'date',$('date').value,v=>{$('date').value=v});
+$('inEndBtn').onclick=()=>openPicker($('inEndBtn'),'month',$('inEnd').value||ymOf(new Date()),v=>{$('inEnd').value=v},true);
 $('svStartBtn').onclick=()=>openPicker($('svStartBtn'),'month',$('svStart').value||view,v=>{$('svStart').value=v});
 $('wDueBtn').onclick=()=>openPicker($('wDueBtn'),'month',$('wDue').value,v=>{$('wDue').value=v},true);
 
@@ -1732,17 +1740,37 @@ $('addIncome').onclick=()=>{
   const startKey=$('inStart').value==='next'?shiftYm(view,1):view;
   const inc={id:newId(),name,amount,day,start:startKey};
   if(canEarly(inc)&&$('inEarly').value==='next')inc.early=true;
+  if($('inEnd').value){inc.end=payKey(inc,$('inEnd').value);if(inc.end<inc.start){toast('마지막 달이 시작보다 빨라요');return}}
   setIncList(incList().concat(inc));
-  save();$('inName').value='';$('inAmt').value='';$('inDay').value='';syncEarlyRow();
+  save();$('inName').value='';$('inAmt').value='';$('inDay').value='';$('inEnd').value='';syncEarlyRow();
   render();toast($('inStart').value==='next'?`${name}을(를) 다음 기간부터 넣을게요`:'고정수입을 추가했어요');
 };
 function syncEarlyRow(){const d=Math.round(Number($('inDay').value))||sd();$('inEarlyRow').hidden=!canEarly({day:d})}
 $('inDay').addEventListener('input',syncEarlyRow);
 $('incList').addEventListener('click',e=>{
+  const se=e.target.closest('[data-incstart],[data-incend]');
+  if(se){
+    const isEnd=!!se.dataset.incend,f=incList().find(x=>x.id===(se.dataset.incend||se.dataset.incstart));if(!f)return;
+    const cur=isEnd?(f.end&&payMonth(f,f.end)):(f.start&&payMonth(f,f.start));
+    openPicker(se,'month',cur||ymOf(new Date()),v=>{
+      if(isEnd){
+        if(!v){delete f.end;save();render();toast(`${f.name}: 끝나는 달 없이 계속 받아요`);return}
+        const k=payKey(f,v);if(f.start&&k<f.start){toast('마지막 달이 처음 받는 달보다 빨라요');return}
+        f.end=k;save();render();toast(`${f.name}: ${ymLabel(v)}까지 받아요`);
+      }else{
+        if(!v)return;const k=payKey(f,v);if(f.end&&k>f.end){toast('처음 받는 달이 마지막 달보다 늦어요');return}
+        f.start=k;save();render();toast(`${f.name}: ${ymLabel(v)}부터 받아요`);
+      }
+    },isEnd);
+    return;
+  }
   const eb=e.target.closest('[data-early]');
   if(eb){
     const f=incList().find(x=>x.id===eb.dataset.early);if(!f)return;
-    f.early=!f.early;if(!f.early)delete f.early;save();render();
+    const ps=f.start&&payMonth(f,f.start),pe=f.end&&payMonth(f,f.end); // 받는 달은 그대로 두기
+    f.early=!f.early;if(!f.early)delete f.early;
+    if(ps)f.start=payKey(f,ps);if(pe)f.end=payKey(f,pe);
+    save();render();
     toast(f.early?`${f.name}을(를) 다음 기간에 쓸 돈으로 계산할게요`:`${f.name}을(를) 받은 기간에 쓸 돈으로 계산할게요`);return;
   }
   const b=e.target.closest('[data-delinc]');if(!b)return;
