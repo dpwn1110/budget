@@ -1214,7 +1214,8 @@ function incomeDate(i,key){return i.early&&canEarly(i)?fixedDate(i,shiftYm(key,-
 function payKey(i,ym){const [y,m]=ym.split('-').map(Number);const k=periodOf(`${ym}-${pad(Math.min(i.day||1,new Date(y,m,0).getDate()))}`);return i.early&&canEarly(i)?shiftYm(k,1):k}
 function payMonth(i,key){return incomeDate(i,key).slice(0,7)}
 function ymLabel(ym){const [y,m]=ym.split('-').map(Number);return `${y!==new Date().getFullYear()?String(y).slice(2)+'년 ':''}${m}월`}
-function activeIncomes(key){return incList().filter(f=>(!f.start||f.start<=key)&&(!f.end||key<=f.end))}
+const incInRange=(f,key)=>(!f.start||f.start<=key)&&(!f.end||key<=f.end);
+function activeIncomes(key){return incList().filter(f=>incInRange(f,key)&&!skipped(f,key))}
 function spentBetween(a,b){
   let sum=bookTx().filter(t=>t.type==='out'&&t.date>=a&&t.date<=b).reduce((s,t)=>s+t.amount,0);
   for(let k=periodOf(a),last=periodOf(b);k<=last;k=shiftYm(k,1))
@@ -1224,8 +1225,8 @@ function spentBetween(a,b){
 // 고정지출과 저축은 같은 목록에 있고, 저축은 save:true
 function activeAll(key){return fixedList().filter(f=>(!f.start||f.start<=key)&&(!f.end||key<=f.end))}
 function activeFixed(key){return activeAll(key).filter(f=>!f.save)}
-// 저축 건너뛰기: 돈이 없어 그 기간에 못 넣은 저축은 f.skip에 기간 키로 기록
-function skipped(f,key){return !!f.save&&Array.isArray(f.skip)&&f.skip.includes(key)}
+// 건너뛰기: 그 기간에 못 넣은 저축·못 받은 고정수입은 f.skip에 기간 키로 기록
+function skipped(f,key){return Array.isArray(f.skip)&&f.skip.includes(key)}
 // 저축이 처음부터 지금까지 실제로 들어간 횟수와 합계
 function savedSoFar(f){
   const today=todayStr(),last=f.end&&f.end<periodOf(today)?f.end:periodOf(today);
@@ -1455,6 +1456,7 @@ function render(){
   const items=txs.map(t=>({...t,kind:'tx'}));
   fixed.forEach(f=>{const date=fixedDate(f,view);items.push({id:f.id,kind:'fixed',type:'out',amount:f.amount,cat:'고정',memo:f.name,date,at:0,pending:date>todayS})});
   savings.forEach(f=>{const date=fixedDate(f,view);items.push({id:f.id,kind:'save',type:'out',amount:f.amount,cat:'저축',memo:f.name,date,at:0,pending:date>todayS})});
+  incList().filter(i=>incInRange(i,view)&&skipped(i,view)).forEach(i=>items.push({id:i.id,kind:'allow',type:'in',amount:i.amount,cat:i.name,memo:i.name,date:incomeDate(i,view),at:-1,skipped:true}));
   skippedSv.forEach(f=>items.push({id:f.id,kind:'save',type:'out',amount:f.amount,cat:'저축',memo:f.name,date:fixedDate(f,view),at:0,skipped:true}));
   bills.forEach(b=>items.push({id:'bill-'+b.card.id+b.date,kind:'bill',type:'out',amount:b.amount,cat:'카드값',memo:`${b.card.name} 카드값`,date:b.date,at:0,n:b.n,pending:b.date>todayS}));
   autoIncs.forEach(i=>{const date=incomeDate(i,view);items.push({id:i.id,kind:'allow',type:'in',amount:i.amount,cat:i.name,memo:i.name,date,at:-1,pending:date>todayS})});
@@ -1470,7 +1472,7 @@ function render(){
   else if(filterCat){
     const sel=items.filter(it=>filterCat==='수입'?it.type==='in':filterCat==='저축'?it.kind==='save':it.type==='out'&&(filterCat==='고정지출'?it.kind==='fixed':it.kind==='tx'&&it.cat===filterCat));
     items.splice(0,items.length,...sel);
-    const selSum=sel.filter(t=>!t.pending).reduce((s,t)=>s+t.amount,0);
+    const selSum=sel.filter(t=>!t.pending&&!t.skipped).reduce((s,t)=>s+t.amount,0);
     fp.textContent=`${filterCat}만 보는 중 (${filterCat==='수입'?'+':''}${won(selSum)}) ✕`;
     fp.setAttribute('aria-label',`${filterCat} 필터 해제`);
   }
@@ -1487,8 +1489,9 @@ function render(){
       const payTag=cd?`<span class="payTag">💳 ${esc(cd.name)} · ${(d=>`${+d.slice(5,7)}/${+d.slice(8)}`)(billDate(it.date,cd))} 출금</span>`:'';
       const badge=unknown?'?':esc(it.cat.split('·')[0].slice(0,2));
       const title=esc(it.memo||(it.cat==='?'?'출처 모름':it.cat));
-      const skipBtn=it.kind==='save'?`<button type="button" class="skipBtn" data-skip="${esc(it.id)}">${it.skipped?'다시 넣기':'이번 달 건너뛰기'}</button>`:'';
-      const sub=it.skipped?'이번 달은 건너뜀':it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?'매달 나가는 돈':it.kind==='save'?'매달 모으는 돈':it.kind==='allow'?'매달 들어오는 돈':it.kind==='bill'?`카드값 출금 · ${it.n}건`:'';
+      const skipBtn=it.kind==='save'?`<button type="button" class="skipBtn" data-skip="${esc(it.id)}">${it.skipped?'다시 넣기':'이번 달 건너뛰기'}</button>`:
+        it.kind==='allow'?`<button type="button" class="skipBtn" data-skip="${esc(it.id)}">${it.skipped?'다시 받기':'이번 달 안 받음'}</button>`:'';
+      const sub=it.skipped?(it.kind==='allow'?'이번 달은 안 받음':'이번 달은 건너뜀'):it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?'매달 나가는 돈':it.kind==='save'?'매달 모으는 돈':it.kind==='allow'?'매달 들어오는 돈':it.kind==='bill'?`카드값 출금 · ${it.n}건`:'';
       // 카테고리는 제목 옆 작은 태그로 (세부 사항과 구분)
       const tag=it.kind==='tx'&&it.memo&&it.cat!=='?'?`<span class="catTag">${esc(it.cat)}</span>`:'';
       const delBtn=it.kind==='tx'?`<button class="del" data-del="${esc(it.id)}" aria-label="${title} 삭제">✕</button>`:'<span style="width:30px"></span>';
@@ -1497,7 +1500,7 @@ function render(){
       const detail=it.detail?`<p>${esc(it.detail)}</p>`:'';
       if(compact){
         const dt=new Date(it.date+'T00:00');
-        const kind=it.skipped?'건너뜀':it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?'고정':it.kind==='save'?'저축':it.kind==='allow'?'고정수입':it.kind==='bill'?'카드값 출금':'';
+        const kind=it.skipped?(it.kind==='allow'?'안 받음':'건너뜀'):it.pending?(it.type==='in'?'들어올 예정':'나갈 예정'):it.kind==='fixed'?'고정':it.kind==='save'?'저축':it.kind==='allow'?'고정수입':it.kind==='bill'?'카드값 출금':'';
         return `<div class="${cls}"${editAttrs}><span class="txText"><span class="txTitle"><b>${title}</b></span><span class="cSub">${dt.getMonth()+1}.${dt.getDate()} (${wd[dt.getDay()]})${kind?` · ${kind}`:''}${tag}${payTag}${skipBtn}</span>${detail}</span><span class="amt">${sign}${won(it.amount)}</span>${it.kind==='tx'?delBtn:''}</div>`;
       }
       return `<div class="${cls}"${editAttrs}><span class="badge" aria-hidden="true">${it.kind==='bill'?'💳':badge}</span><span class="txText"><span class="txTitle"><b>${title}</b>${tag}</span>${sub||payTag?`<span>${sub}${payTag}${skipBtn}</span>`:''}${detail}</span><span class="amt">${sign}${won(it.amount)}</span>${delBtn}</div>`;
@@ -1505,7 +1508,7 @@ function render(){
     if(APP.split){
       // 수입 | 지출 나란히, Numbers처럼 날짜순 + 칸마다 합계
       const asc=[...items].sort((a,b)=>a.date.localeCompare(b.date)||(a.at||0)-(b.at||0));
-      const sum=a=>a.filter(t=>!t.pending&&t.kind!=='save'&&t.kind!=='bill').reduce((s,t)=>s+t.amount,0);
+      const sum=a=>a.filter(t=>!t.pending&&!t.skipped&&t.kind!=='save'&&t.kind!=='bill').reduce((s,t)=>s+t.amount,0);
       const carryRow=v=>`<div class="tx c carry"><span class="txText"><span class="txTitle"><b>전월이월</b></span><span class="cSub">지난달까지 ${v<0?'모자란':'남은'} 돈</span></span><span class="amt">${won(Math.abs(v))}</span></div>`;
       const col=type=>{
         const rows=asc.filter(it=>type==='in'?it.type==='in':it.type!=='in');
@@ -1789,10 +1792,11 @@ $('detail').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.metaKey||e.ctr
 $('list').addEventListener('click',e=>{
   const sk=e.target.closest('[data-skip]');
   if(sk){
-    const f=fixedList().find(x=>x.id===sk.dataset.skip);if(!f)return;
+    const inc=incList().find(x=>x.id===sk.dataset.skip),f=inc||fixedList().find(x=>x.id===sk.dataset.skip);if(!f)return;
     const on=skipped(f,view);
     f.skip=(f.skip||[]).filter(k=>k!==view);if(!on)f.skip.push(view);if(!f.skip.length)delete f.skip;
-    save();render();toast(on?`${f.name} 이번 달에 다시 넣었어요`:`${f.name} 이번 달은 건너뛰었어요 (남는 돈에서 안 빠져요)`);return;
+    save();render();
+    toast(inc?(on?`${f.name} 이번 달에 받은 걸로 바꿨어요`:`${f.name} 이번 달은 안 받은 걸로 했어요`):(on?`${f.name} 이번 달에 다시 넣었어요`:`${f.name} 이번 달은 건너뛰었어요 (남는 돈에서 안 빠져요)`));return;
   }
   const b=e.target.closest('[data-del]');
   if(b){
