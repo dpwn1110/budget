@@ -34,7 +34,7 @@ rep("<title>가계부</title>", "<title>엄마 가계부</title>")
 # 엄마는 지금 디자인(유리 느낌) 그대로: 웜 디자인 표시(data-ui="warm")를 뺌
 rep('<html lang="ko" data-ui="warm">', '<html lang="ko" data-theme="light">')
 rep('<meta name="viewport"', '<meta name="color-scheme" content="light">\n<meta name="viewport"')
-rep("const APP={key:'gagyebu-local-v2',books:true,wish:true,split:false,carry:false,donut:false,names:['내 돈','아빠 카드'],full2:false,card:false};",
+rep("const APP={key:'gagyebu-local-v2',books:true,wish:true,split:false,carry:false,donut:false,names:['내 돈','아빠 카드'],full2:false,card:true};",
     "const APP={key:'gagyebu-mom-v1',books:true,wish:false,split:true,carry:true,donut:true,names:['가계부 1','가계부 2'],full2:true,card:true};")
 rep("a.download=`가계부-백업-${todayStr()}.json`", "a.download=`엄마-가계부-백업-${todayStr()}.json`")
 

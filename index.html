@@ -302,6 +302,9 @@ button.cell:hover{filter:brightness(.94)}
 .payRow[hidden]{display:none}
 .payLab{font-size:12.5px;color:var(--sub);font-weight:600;margin-right:2px}
 .chip.addCard{border-style:dashed;color:var(--sub)}
+.instLab{display:inline-flex;align-items:center;gap:4px;margin-left:6px}
+.instSel{font:inherit;font-size:13px;font-weight:600;padding:4px 8px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+.instH{font-size:13.5px;font-weight:700;color:var(--sub);margin:14px 0 6px}
 .payTag{display:inline-block;font-size:11px;font-weight:600;line-height:16px;padding:0 6px;border-radius:999px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);color:var(--sub);margin-left:4px;white-space:nowrap}
 .cSub .payTag{margin-left:0}
 .tx.bill .badge{font-size:16px}
@@ -926,6 +929,10 @@ button.cell:hover{filter:brightness(.94)}
       <h2 id="cardTitle">신용카드</h2>
       <p class="note" style="margin-bottom:10px">카드로 쓴 돈은 쓴 날 지출로 기록되고, 실제 돈은 결제일에 '카드값'으로 잔액에서 빠져요.</p>
       <ul class="fixedList" id="cardList"></ul>
+      <div id="instBox" hidden>
+        <h3 class="instH">진행 중인 할부</h3>
+        <ul class="fixedList" id="instList"></ul>
+      </div>
       <div class="fixedForm">
         <div class="row">
           <div class="field"><label for="cdName">카드 이름</label><input id="cdName" type="text" maxlength="12" placeholder="예: 신한카드"></div>
@@ -1010,7 +1017,7 @@ const INC_CATS=['용돈','월급','장학금','부수입','명절·선물','기�
 //  names: 두 가계부 탭 이름, full2: 두 번째 가계부도 첫 번째와 똑같은 기능(수입·고정·저축)으로
 //         (false면 '아빠 카드'처럼 지출만 쓰는 간단한 가계부)
 //  card: 신용카드 — 쓴 날엔 지출로, 돈은 카드 결제일에 '카드값 출금'으로 잔액에서 빠짐
-const APP={key:'gagyebu-local-v2',books:true,wish:true,split:false,carry:false,donut:false,names:['내 돈','아빠 카드'],full2:false,card:false};
+const APP={key:'gagyebu-local-v2',books:true,wish:true,split:false,carry:false,donut:false,names:['내 돈','아빠 카드'],full2:false,card:true};
 const LS=APP.key;
 // 기기 연동용 Firebase 설정 (Firebase 콘솔 → 프로젝트 설정 → 내 앱 → SDK 설정의 firebaseConfig).
 // 공개돼도 괜찮은 값이에요. 데이터는 동기화 비밀번호로 암호화해서 올라가요.
@@ -1175,12 +1182,21 @@ function billDate(dateStr,c){
   let py=cy,pm=cm;if(payOf(py,pm)<=cutOf(cy,cm)){pm++;if(pm>12){pm=1;py++}}
   return `${py}-${pad(pm)}-${pad(payOf(py,pm))}`;
 }
+// 할부: 첫 결제일부터 매달 나눠서 빠져나감 (나머지 원 단위는 첫 달에, 무이자 기준)
+const instN=t=>Math.max(1,Math.min(36,Number(t.inst)||1));
+function cardPays(t,c){
+  const n=instN(t),bd=billDate(t.date,c),per=Math.floor(t.amount/n),out=[];
+  const [y,m]=bd.split('-').map(Number);
+  for(let i=0;i<n;i++){const d=new Date(y,m-1+i,1),dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+    out.push({date:fmtDate(new Date(d.getFullYear(),d.getMonth(),Math.min(c.payDay||14,dim))),amount:i?per:t.amount-per*(n-1),i:i+1,n})}
+  return out;
+}
 // 이 기간에 빠져나가는 카드값 (카드·날짜별로 묶음)
 function cardBillsIn(key){
   if(!APP.card)return [];
   const m={};
-  bookTx().forEach(t=>{const c=cardOf(t);if(!c)return;const bd=billDate(t.date,c);if(periodOf(bd)!==key)return;
-    const k=c.id+bd;(m[k]=m[k]||{card:c,date:bd,amount:0,n:0}).amount+=t.amount;m[k].n++});
+  bookTx().forEach(t=>{const c=cardOf(t);if(!c)return;cardPays(t,c).forEach(p=>{if(periodOf(p.date)!==key)return;
+    const k=c.id+p.date;(m[k]=m[k]||{card:c,date:p.date,amount:0,n:0}).amount+=p.amount;m[k].n++})});
   return Object.values(m).sort((a,b)=>a.date.localeCompare(b.date));
 }
 function cardCycleText(c){return `${c.cut&&c.cut<31?`매월 ${c.cut}일`:'말일'}까지 쓴 돈 → ${(c.payDay||14)<=(c.cut||31)?'다음 달 ':'그달 '}${c.payDay}일 출금`}
@@ -1234,12 +1250,15 @@ function fixedBase(f,key){
 }
 
 /* ---------- 그리기 ---------- */
-let pay='';
+let pay='',inst=1;
+const INST_OPTS=[1,2,3,4,5,6,7,8,9,10,11,12,18,24];
+const instTag=(t,c)=>instN(t)>1?`${instN(t)}개월 할부 · 월 ${won(cardPays(t,c)[1].amount)}`:'';
 function renderPay(){
   const r=$('payRow');if(!r)return;
   const show=APP.card&&!lite()&&txType==='out';r.hidden=!show;if(!show)return;
   if(pay&&!cards().some(c=>c.id===pay))pay='';
-  r.innerHTML=`<span class="payLab">결제</span><button type="button" class="chip pay" data-pay="" aria-pressed="${!pay}">현금·체크</button>`+cards().map(c=>`<button type="button" class="chip pay" data-pay="${esc(c.id)}" aria-pressed="${pay===c.id}">💳 ${esc(c.name)}</button>`).join('')+(cards().length?'':`<button type="button" class="chip pay addCard" data-addcard="1">+ 신용카드 등록</button>`);
+  r.innerHTML=`<span class="payLab">결제</span><button type="button" class="chip pay" data-pay="" aria-pressed="${!pay}">현금·체크</button>`+cards().map(c=>`<button type="button" class="chip pay" data-pay="${esc(c.id)}" aria-pressed="${pay===c.id}">💳 ${esc(c.name)}</button>`).join('')+(cards().length?'':`<button type="button" class="chip pay addCard" data-addcard="1">+ 신용카드 등록</button>`)
+    +(pay?`<label class="instLab"><span class="payLab">할부</span><select id="instSel" class="instSel">${INST_OPTS.map(n=>`<option value="${n}"${n===inst?' selected':''}>${n===1?'일시불':n+'개월'}</option>`).join('')}</select></label>`:'');
 }
 function renderChips(){
   renderPay();
@@ -1435,7 +1454,7 @@ function render(){
       const sign=it.type==='in'?'+':it.kind==='save'||it.kind==='bill'?'→':'−';
       const unknown=it.kind==='tx'&&isUnknown(it);
       const cd=it.kind==='tx'?cardOf(it):null;
-      const payTag=cd?`<span class="payTag">💳 ${esc(cd.name)} · ${(d=>`${+d.slice(5,7)}/${+d.slice(8)}`)(billDate(it.date,cd))} 출금</span>`:'';
+      const payTag=cd?`<span class="payTag">💳 ${esc(cd.name)} · ${instN(it)>1?instTag(it,cd):`${(d=>`${+d.slice(5,7)}/${+d.slice(8)}`)(billDate(it.date,cd))} 출금`}</span>`:'';
       const badge=unknown?'?':esc(it.cat.split('·')[0].slice(0,2));
       const title=esc(it.memo||(it.cat==='?'?'출처 모름':it.cat));
       const skipBtn=it.kind==='save'?`<button type="button" class="skipBtn" data-skip="${esc(it.id)}">${it.skipped?'다시 넣기':'이번 달 건너뛰기'}</button>`:
@@ -1545,6 +1564,10 @@ function render(){
   }).join('');
 
   $('cardSec').hidden=!(APP.card&&!lite());
+  {const ts=todayStr(),rows=state.tx.filter(t=>instN(t)>1&&cardOf(t)).map(t=>{const c=cardOf(t),ps=cardPays(t,c),done=ps.filter(p=>p.date<=ts);return {t,c,ps,done,left:ps.slice(done.length)}}).filter(r=>r.left.length).sort((a,b)=>a.left[a.left.length-1].date.localeCompare(b.left[b.left.length-1].date));
+    $('instBox').hidden=!rows.length;
+    $('instList').innerHTML=rows.map(({t,c,ps,done,left})=>{const end=left[left.length-1].date;return `<li><span><b>${esc(t.memo||t.cat)}</b><span class="when">💳 ${esc(c.name)} · ${won(t.amount)} ${ps.length}개월 · ${done.length}/${ps.length}회 냈음 · ${+end.slice(5,7)}월에 끝</span><span class="acc">남은 돈 ${won(left.reduce((s,p)=>s+p.amount,0))}</span></span><span>월 ${won(left[0].amount)}</span><span></span></li>`}).join('');
+  }
   $('cardList').innerHTML=cards().map(c=>`<li><span><b>💳 ${esc(c.name)}</b><span class="when">${cardCycleText(c)}</span></span><span></span><button class="del" data-delcard="${esc(c.id)}" aria-label="${esc(c.name)} 카드 지우기">✕</button></li>`).join('');
   const st=$('svTotal');st.hidden=!savings.length;
   if(savings.length){$('svSum').textContent=won(saveAll);$('svShare').textContent=`${savings.length}개`+(allowance?`, 받는 돈의 ${Math.round(saveAll/allowance*100)}%`:'')}
@@ -1683,7 +1706,7 @@ document.querySelector('.entryPanel .seg').addEventListener('click',e=>{
 function startEdit(id){
   const t=state.tx.find(x=>x.id===id);if(!t)return;
   editingId=id;
-  cat=t.cat;pay=t.pay||'';setType(t.type);
+  cat=t.cat;pay=t.pay||'';inst=instN(t);setType(t.type);
   $('amt').value=t.amount.toLocaleString('ko-KR');
   $('date').value=t.date;$('memo').value=t.memo||'';$('detail').value=t.detail||'';fitDetail();
   $('editHint').hidden=false;$('cancelEdit').hidden=false;$('add').textContent='수정 완료';
@@ -1702,7 +1725,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&editingId)endEdit()
 $('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;cat=b.dataset.cat;renderChips()});
 $('payRow').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.addcard){$('settings').showModal();setTimeout(()=>{$('cardSec').scrollIntoView({block:'start'});$('cdName').focus()},60);return}
-  pay=b.dataset.pay||'';renderPay()});
+  pay=b.dataset.pay||'';if(!pay)inst=1;renderPay()});
+$('payRow').addEventListener('change',e=>{if(e.target.id==='instSel')inst=Number(e.target.value)||1});
 
 function addTx(){
   const amount=num($('amt').value);
@@ -1710,18 +1734,18 @@ function addTx(){
   const date=$('date').value||todayStr();
   if(editingId){
     const t=state.tx.find(x=>x.id===editingId);
-    if(t){Object.assign(t,{type:txType,amount,cat,memo:$('memo').value.trim(),detail:$('detail').value.trim(),date});if(APP.card&&txType==='out'&&pay)t.pay=pay;else delete t.pay}
+    if(t){Object.assign(t,{type:txType,amount,cat,memo:$('memo').value.trim(),detail:$('detail').value.trim(),date});if(APP.card&&txType==='out'&&pay){t.pay=pay;if(inst>1)t.inst=inst;else delete t.inst}else{delete t.pay;delete t.inst}}
     save();view=periodOf(date);endEdit();toast('수정했어요');return;
   }
   const tx={id:newId(),type:txType,amount,cat,memo:$('memo').value.trim(),detail:$('detail').value.trim(),date,at:Date.now()};
   if(isDad())tx.book='dad';
-  if(APP.card&&!lite()&&txType==='out'&&pay)tx.pay=pay;
-  state.tx.push(tx);
+  if(APP.card&&!lite()&&txType==='out'&&pay){tx.pay=pay;if(inst>1)tx.inst=inst}
+  state.tx.push(tx);inst=1;renderPay();
   save();
   $('amt').value='';$('memo').value='';$('detail').value='';fitDetail();
   view=periodOf(date);
   const pc=cardOf(tx);
-  render();toast(pc?`💳 ${pc.name}로 추가했어요 · ${(d=>`${+d.slice(5,7)}/${+d.slice(8)}`)(billDate(tx.date,pc))} 출금`:txType==='out'?'지출을 추가했어요':'수입을 추가했어요');
+  render();toast(pc?`💳 ${pc.name}로 추가했어요 · ${instN(tx)>1?`${instN(tx)}개월 할부 · 월 ${won(cardPays(tx,pc)[1].amount)} · 첫 출금 `:''}${(d=>`${+d.slice(5,7)}/${+d.slice(8)}`)(billDate(tx.date,pc))}${instN(tx)>1?'':' 출금'}`:txType==='out'?'지출을 추가했어요':'수입을 추가했어요');
   $('amt').focus();
 }
 $('add').onclick=addTx;
@@ -2233,7 +2257,7 @@ function buildReport(){
     const unk=it.kind==='tx'&&isUnknown(it);
     const title=esc(it.memo||(it.cat==='?'?'출처 모름':it.cat));
     const cd=it.kind==='tx'?cardOf(it):null;
-    const cat=(it.kind==='fixed'?'':it.kind==='save'?'저축':it.kind==='bill'?'카드값 출금':it.kind==='allow'?'고정수입':(it.memo&&it.cat!=='?'?esc(it.cat):''))+(cd?` · 카드 ${esc(cd.name)}`:'');
+    const cat=(it.kind==='fixed'?'':it.kind==='save'?'저축':it.kind==='bill'?'카드값 출금':it.kind==='allow'?'고정수입':(it.memo&&it.cat!=='?'?esc(it.cat):''))+(cd?` · 카드 ${esc(cd.name)}${instN(it)>1?` ${instN(it)}개월 할부`:''}`:'');
     return `<div class="r${it.type==='in'?' in':''}${unk?' unk':''}${it.kind==='fixed'?' fx':''}${it.kind==='save'||it.kind==='bill'?' sv':''}"><span class="d">${md(it.date)}</span><span class="t">${unk&&!title.startsWith('?')?'? ':''}${title}${cat||it.kind==='fixed'?`<small>${cat}</small>`:''}</span><span class="m">${it.type==='in'?'+':it.kind==='save'||it.kind==='bill'?'→':'−'}${won(it.amount)}</span></div>`;
   };
   const listHTML=items.map(rowR).join('');
